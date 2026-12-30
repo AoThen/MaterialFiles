@@ -32,6 +32,7 @@ abstract class AbstractFileByteChannel(
     private val readBuffer = ReadBuffer()
     private val ioLock = Any()
 
+    @Volatile
     private var isOpen = true
     private val closeLock = Any()
 
@@ -173,11 +174,12 @@ abstract class AbstractFileByteChannel(
     @Throws(IOException::class)
     protected open fun onForce(metaData: Boolean) {}
 
-    @Throws(ClosedChannelException::class)
     private fun ensureOpen() {
         synchronized(closeLock) {
             if (!isOpen) {
-                throw ClosedChannelException()
+                // Fail as interrupted so that operations on a closed (e.g. cancelled) channel
+                // are treated as a cancel by callers rather than an I/O error dialog.
+                throw InterruptedIOException().apply { initCause(ClosedChannelException()) }
             }
         }
     }

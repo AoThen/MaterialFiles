@@ -122,8 +122,10 @@ class FileJobService : Service() {
                 instance.startJob(job)
             } else {
                 pendingJobs.add(job)
-                context.startService(Intent(context, FileJobService::class.java))
             }
+            // Always request the service so that a pending stopSelf() (from the idle-service
+            // check) is cancelled and the service stays alive for the new job.
+            context.startService(Intent(context, FileJobService::class.java))
         }
 
         fun archive(

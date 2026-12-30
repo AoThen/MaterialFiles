@@ -84,12 +84,6 @@
         <license>Apache Software License 2.0</license>
     </notice>
 
-    <notice>
-        <name>ThreeTenABP</name>
-        <url>https://github.com/JakeWharton/ThreeTenABP</url>
-        <copyright>Copyright 2015 Jake Wharton</copyright>
-        <license>Apache Software License 2.0</license>
-    </notice>
 
     <notice>
         <name>Floating Action Button Speed Dial</name>
