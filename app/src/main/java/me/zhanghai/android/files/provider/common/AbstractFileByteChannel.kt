@@ -82,12 +82,21 @@ abstract class AbstractFileByteChannel(
             return 0
         }
         synchronized(ioLock) {
-            if (isAppend) {
-                onAppend(source)
-                position = onSize()
-            } else {
-                onWrite(position, source)
-                position += remaining - source.remaining()
+            try {
+                if (isAppend) {
+                    onAppend(source)
+                    position = onSize()
+                } else {
+                    onWrite(position, source)
+                    position += remaining - source.remaining()
+                }
+            } catch (e: IOException) {
+                // The channel may have been closed concurrently (e.g. a cancelled job).
+                // Fail as interrupted so that callers don't treat it as an I/O error.
+                if (!isOpen) {
+                    throw InterruptedIOException().apply { initCause(e) }
+                }
+                throw e
             }
             return remaining
         }
@@ -182,10 +191,21 @@ abstract class AbstractFileByteChannel(
                 return
             }
             isOpen = false
+        }
+        // Abort the in-flight read so that close() doesn't block on it. Cancellable reads
+        // (e.g. local, FTP) are cancelled directly and release ioLock promptly. Non-cancellable
+        // reads (e.g. SMB) cannot be aborted without poisoning the connection, so the read
+        // thread is left to observe the closed state and fail with InterruptedIOException.
+        readBuffer.closeSafe()
+        if (shouldCancelRead) {
+            // Ensure onClose() doesn't race with an in-flight read on the underlying stream;
+            // the cancelled read releases ioLock promptly, so this wait is fast.
             synchronized(ioLock) {
-                readBuffer.closeSafe()
                 onClose()
             }
+        } else {
+            // onClose() (e.g. SMB's closeNoWait) is expected to be safe concurrently.
+            onClose()
         }
     }
 
@@ -201,9 +221,13 @@ abstract class AbstractFileByteChannel(
     private inner class ReadBuffer : Closeable {
         private val buffer = ByteBuffer.allocate(BUFFER_SIZE).apply { limit(0) }
         private var nextReadPosition = 0L
+        private var readSize = BUFFER_SIZE
 
         private val pendingReads = ArrayDeque<Pair<Long, Future<ByteBuffer>>>()
         private val pendingReadLock = Any()
+        @Volatile
+        private var isClosed = false
+        private var inflightRead: Future<ByteBuffer>? = null
 
         @Throws(IOException::class)
         fun read(destination: ByteBuffer): Int {
@@ -224,11 +248,13 @@ abstract class AbstractFileByteChannel(
         @Throws(IOException::class)
         private fun readIntoBuffer() {
             val (position, future) = synchronized(pendingReadLock) {
-                if (pendingReads.isEmpty()) {
+                val pair = if (pendingReads.isEmpty()) {
                     readIntoBufferAsync()
                 } else {
                     pendingReads.removeFirst()
                 }
+                inflightRead = pair.second
+                pair
             }
             val newBuffer = try {
                 future.get()
@@ -241,23 +267,37 @@ abstract class AbstractFileByteChannel(
             } catch (e: ExecutionException) {
                 failPendingReads(position)
                 val exception = e.cause ?: e
+                if (isClosed) {
+                    throw InterruptedIOException().apply { initCause(exception) }
+                }
                 if (exception is IOException) {
                     throw exception
                 } else {
                     throw IOException(exception)
                 }
-            }
-            buffer.clear()
-            buffer.put(newBuffer)
-            buffer.flip()
-            if (!buffer.hasRemaining()) {
-                return
+            } finally {
+                synchronized(pendingReadLock) {
+                    inflightRead = null
+                }
             }
             synchronized(pendingReadLock) {
-                if (buffer.remaining() < BUFFER_SIZE) {
-                    // A short read makes the positions of the queued reads stale.
+                if (isClosed) {
+                    throw InterruptedIOException().apply { initCause(ClosedChannelException()) }
+                }
+                buffer.clear()
+                buffer.put(newBuffer)
+                buffer.flip()
+                if (!buffer.hasRemaining()) {
+                    return
+                }
+                if (buffer.remaining() < readSize) {
+                    // A short read makes the positions of the queued reads stale, so discard
+                    // them and re-issue reads at the size the server actually returns. This
+                    // avoids repeatedly discarding in-flight reads on servers with a smaller
+                    // read cap (e.g. many SMB servers return 64KB-512KB per read).
                     cancelPendingReads()
                     nextReadPosition = position + buffer.remaining()
+                    readSize = buffer.remaining()
                 }
                 while (pendingReads.size < MAX_PENDING_READS) {
                     pendingReads.addLast(readIntoBufferAsync())
@@ -267,8 +307,8 @@ abstract class AbstractFileByteChannel(
 
         private fun readIntoBufferAsync(): Pair<Long, Future<ByteBuffer>> {
             val position = nextReadPosition
-            val future = onReadAsync(position, BUFFER_SIZE, TIMEOUT_MILLIS)
-            nextReadPosition += BUFFER_SIZE
+            val future = onReadAsync(position, readSize, TIMEOUT_MILLIS)
+            nextReadPosition += readSize
             return position to future
         }
 
@@ -294,6 +334,9 @@ abstract class AbstractFileByteChannel(
         }
 
         override fun close() {
+            synchronized(pendingReadLock) {
+                isClosed = true
+            }
             cancelPendingReads()
         }
 
@@ -301,16 +344,22 @@ abstract class AbstractFileByteChannel(
             synchronized(pendingReadLock) {
                 while (pendingReads.isNotEmpty()) {
                     val (_, future) = pendingReads.removeFirst()
-                    if (shouldCancelRead) {
-                        future.cancel(true)
-                        if (joinCancelledRead) {
-                            try {
-                                future.get()
-                            } catch (e: Exception) {
-                                // Ignored
-                            }
-                        }
-                    }
+                    cancelRead(future)
+                }
+                inflightRead?.let { cancelRead(it) }
+            }
+        }
+
+        private fun cancelRead(future: Future<ByteBuffer>) {
+            if (!shouldCancelRead) {
+                return
+            }
+            future.cancel(true)
+            if (joinCancelledRead) {
+                try {
+                    future.get()
+                } catch (e: Exception) {
+                    // Ignored
                 }
             }
         }
