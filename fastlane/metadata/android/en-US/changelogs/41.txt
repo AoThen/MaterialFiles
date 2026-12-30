@@ -1,0 +1,9 @@
+- Added batch rename with find/replace, sequential numbering, preview and conflict detection.
+- Added local crash and runtime error logging.
+- Improved SMB copy progress (reaches 100%, smoother) and cancel responsiveness.
+- Added FTPS/FTPES support to the built-in FTP server and fixed related certificate issues.
+- Fixed app list real-time search.
+- Added installed app signature info viewing.
+- Removed telemetry (Firebase Analytics and Crashlytics).
+- Improved search performance on remote backends.
+- Other bug fixes and improvements.

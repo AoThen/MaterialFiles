@@ -10,10 +10,10 @@ import android.os.Looper
 import me.zhanghai.android.files.util.showToast
 import java.io.IOException
 import java.io.InterruptedIOException
-import java.util.Random
+import java.util.concurrent.atomic.AtomicLong
 
 abstract class FileJob {
-    val id = Random().nextInt()
+    val id = nextId.incrementAndGet().toInt()
 
     internal lateinit var service: FileJobService
         private set
@@ -48,6 +48,8 @@ abstract class FileJob {
     protected abstract fun run()
 
     companion object {
+        private val nextId = AtomicLong(0)
+
         private const val COMPLETION_NOTIFICATION_DURATION_MILLIS = 1_000L
     }
 }

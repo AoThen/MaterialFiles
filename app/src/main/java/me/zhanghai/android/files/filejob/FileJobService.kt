@@ -8,7 +8,9 @@ package me.zhanghai.android.files.filejob
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.annotation.MainThread
 import java8.nio.file.Path
 import me.zhanghai.android.files.file.MimeType
@@ -59,6 +61,18 @@ class FileJobService : Service() {
                 synchronized(runningJobs) {
                     runningJobs.remove(job)
                     updateWakeWifiLockLocked()
+                }
+                // Stop the idle service to avoid keeping a foreground service running with no
+                // jobs (a compliance concern on newer target SDKs). The check is posted to the
+                // main thread so that it's serialized with job additions (which happen on the
+                // main thread); a job enqueued just before the check is observed and prevents
+                // the stop. In the tiny remaining race the service is restarted by START_STICKY.
+                Handler(Looper.getMainLooper()).post {
+                    synchronized(runningJobs) {
+                        if (runningJobs.isEmpty()) {
+                            stopSelf()
+                        }
+                    }
                 }
             }
             runningJobs[job] = future
