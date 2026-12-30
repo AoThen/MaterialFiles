@@ -1678,11 +1678,16 @@ class BatchRenameFileJob(
             }
             throwIfInterrupted()
         }
+        val skippedCount = renames.size - renamedCount
         showToast(
-            getString(
-                R.string.file_job_rename_success_format, renamedCount,
-                renames.size - renamedCount
-            )
+            if (skippedCount == 0) {
+                getString(R.string.file_job_rename_success_format, renamedCount)
+            } else {
+                getString(
+                    R.string.file_job_rename_success_with_skipped_format, renamedCount,
+                    skippedCount
+                )
+            }
         )
     }
 }

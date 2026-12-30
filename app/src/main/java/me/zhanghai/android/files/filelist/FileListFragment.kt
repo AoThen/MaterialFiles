@@ -938,7 +938,12 @@ class FileListFragment : Fragment(), BreadcrumbLayout.Listener, FileListAdapter.
                 true
             }
             R.id.action_rename -> {
-                showBatchRenameDialog()
+                val selectedFiles = viewModel.selectedFiles
+                if (selectedFiles.size == 1) {
+                    showRenameFileDialog(selectedFiles.single())
+                } else {
+                    showBatchRenameDialog()
+                }
                 true
             }
             R.id.action_extract -> {

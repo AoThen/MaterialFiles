@@ -210,7 +210,8 @@
     <string name="file_job_delete_error_message_format">There was an error deleting “%1$s”.\n%2$s</string>
     <string name="file_job_rename_error_title_format">Error while renaming “%1$s”</string>
     <string name="file_job_rename_error_message_format">There was an error renaming the file to “%1$s”.\n%2$s</string>
-    <string name="file_job_rename_success_format">Renamed %1$,d, skipped %2$,d</string>
+    <string name="file_job_rename_success_format">Renamed %1$,d</string>
+    <string name="file_job_rename_success_with_skipped_format">Renamed %1$,d, skipped %2$,d</string>
     <string name="file_job_set_owner_error_title_format">Error while changing owner for “%1$s”</string>
     <string name="file_job_set_owner_error_message_format">There was an error changing the owner to “%1$s”.\n%2$s</string>
     <string name="file_job_set_group_error_title_format">Error while changing group for “%1$s”</string>

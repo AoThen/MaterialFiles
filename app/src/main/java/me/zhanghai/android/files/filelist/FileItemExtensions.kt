@@ -25,6 +25,7 @@ import me.zhanghai.android.files.provider.ftp.isFtpPath
 import me.zhanghai.android.files.provider.linux.isLinuxPath
 import me.zhanghai.android.files.settings.Settings
 import me.zhanghai.android.files.util.asFileName
+import me.zhanghai.android.files.util.asFileNameOrNull
 import me.zhanghai.android.files.util.isGetPackageArchiveInfoCompatible
 import me.zhanghai.android.files.util.isMediaMetadataRetrieverCompatible
 import me.zhanghai.android.files.util.valueCompat
@@ -57,15 +58,22 @@ fun FileItem.computeNewName(
     }
 }
 
-fun computeNumberedName(newName: String, start: Int, paddingWidth: Int, index: Int): String =
-    newName + (start + index).toString().padStart(paddingWidth, '0')
+fun computeNumberedName(newName: String, start: Int, paddingWidth: Int, index: Int): String {
+    val number = (start + index).toString().padStart(paddingWidth, '0')
+    val fileName = newName.asFileNameOrNull() ?: return newName + number
+    return if (fileName.extensions.isEmpty()) {
+        newName + number
+    } else {
+        fileName.baseName + number + "." + fileName.extensions
+    }
+}
 
 fun FileItem.getMimeTypeName(context: Context): String {
-        if (attributesNoFollowLinks.isSymbolicLink && isSymbolicLinkBroken) {
-            return MimeType.getBrokenSymbolicLinkName(context)
-        }
-        return mimeType.getName(extension, context)
+    if (attributesNoFollowLinks.isSymbolicLink && isSymbolicLinkBroken) {
+        return MimeType.getBrokenSymbolicLinkName(context)
     }
+    return mimeType.getName(extension, context)
+}
 
 val FileItem.isArchiveFile: Boolean
     get() = path.isArchiveFile(mimeType)
